@@ -196,7 +196,7 @@ def json_page(request):
 # ---------- 常用链接 CRUD ----------
 import json as _json
 
-from .models import Link, Category
+from .models import Link, Category, Todo
 
 
 def links_page(request):
@@ -639,6 +639,79 @@ def github_remote_apply(request):
         "backup": backup,
         "dns_flushed": _flush_dns(),
     })
+
+
+# ------------------------------------------------------------
+# 待办任务
+# ------------------------------------------------------------
+
+def todo_page(request):
+    return render(request, "todo.html")
+
+
+def _todo_dict(t):
+    return {
+        "id": t.id,
+        "title": t.title,
+        "description": t.description,
+        "progress": t.progress,
+        "plan": t.plan,
+        "note": t.note,
+        "done": t.done,
+        "created_at": timezone.localtime(t.created_at).strftime("%m-%d %H:%M"),
+        "done_at": timezone.localtime(t.done_at).strftime("%m-%d %H:%M") if t.done_at else "",
+    }
+
+
+def todo_list(request):
+    """GET 列表 / POST 新增"""
+    if request.method == "GET":
+        return JsonResponse({"todos": [_todo_dict(t) for t in Todo.objects.all()]})
+    try:
+        body = json.loads(request.body or b"{}")
+    except ValueError:
+        return JsonResponse({"error": "请求体不是合法 JSON"}, status=400)
+    title = str(body.get("title", "")).strip()
+    if not title:
+        return JsonResponse({"error": "任务名称不能为空"}, status=400)
+    todo = Todo.objects.create(
+        title=title,
+        description=str(body.get("description", "")).strip(),
+        progress=str(body.get("progress", "")).strip(),
+        plan=str(body.get("plan", "")).strip(),
+        note=str(body.get("note", "")).strip(),
+    )
+    return JsonResponse({"todo": _todo_dict(todo)}, status=201)
+
+
+TODO_FIELDS = ("title", "description", "progress", "plan", "note")
+
+
+def todo_detail(request, pk):
+    """PUT 更新字段（含完成状态切换）/ DELETE 删除"""
+    todo = Todo.objects.filter(pk=pk).first()
+    if not todo:
+        return JsonResponse({"error": "任务不存在"}, status=404)
+    if request.method == "DELETE":
+        todo.delete()
+        return JsonResponse({"ok": True})
+    if request.method == "PUT":
+        try:
+            body = json.loads(request.body or b"{}")
+        except ValueError:
+            return JsonResponse({"error": "请求体不是合法 JSON"}, status=400)
+        for field in TODO_FIELDS:
+            if field in body:
+                setattr(todo, field, str(body[field]).strip())
+        if "done" in body:
+            todo.done = bool(body["done"])
+        if todo.done and not todo.done_at:
+            todo.done_at = timezone.now()
+        elif not todo.done:
+            todo.done_at = None
+        todo.save()
+        return JsonResponse({"todo": _todo_dict(todo)})
+    return JsonResponse({"error": "不支持的方法"}, status=405)
 
 
 # ------------------------------------------------------------

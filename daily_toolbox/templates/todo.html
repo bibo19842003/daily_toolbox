@@ -1,0 +1,238 @@
+{% extends "base.html" %}
+
+{% block title %}待办任务{% endblock %}
+
+{% block content %}
+  <div class="mb-4">
+    <h1 class="page-title">待办任务</h1>
+    <p class="page-subtitle">任务名称 · 描述 · 当前进展 · 未来规划 · 备注 · 完成状态</p>
+  </div>
+
+  <div class="row g-4">
+    <!-- 新增任务 -->
+    <div class="col-12">
+      <div class="card stat-card">
+        <div class="card-body">
+          <div class="d-flex flex-wrap gap-2">
+            <input type="text" class="form-control" id="todoInput" maxlength="200"
+                   placeholder="输入任务名称，回车或点击按钮添加" style="flex:1;min-width:260px">
+            <button class="btn btn-primary px-4" id="todoAddBtn" type="button">
+              <i class="bi bi-plus-lg me-1"></i>添加
+            </button>
+          </div>
+          <div class="d-none alert alert-warning small py-2 mt-3 mb-0" id="todoErr"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 筛选与统计 -->
+    <div class="col-12">
+      <div class="d-flex flex-wrap gap-2 align-items-center">
+        <ul class="nav nav-pills" role="tablist">
+          <li class="nav-item"><button class="nav-link active" data-filter="all" type="button">全部</button></li>
+          <li class="nav-item"><button class="nav-link" data-filter="undone" type="button">未完成</button></li>
+          <li class="nav-item"><button class="nav-link" data-filter="done" type="button">已完成</button></li>
+        </ul>
+        <span class="text-secondary small ms-auto" id="statText"></span>
+      </div>
+    </div>
+
+    <!-- 任务列表 -->
+    <div class="col-12">
+      <div id="todoList" class="d-flex flex-column gap-2"></div>
+      <div class="text-secondary text-center py-5 d-none" id="emptyTip">
+        <i class="bi bi-check2-square fs-1 d-block mb-2"></i>暂无待办任务
+      </div>
+    </div>
+  </div>
+
+  <!-- 编辑弹窗 -->
+  <div class="modal fade" id="editModal" tabindex="-1">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title"><i class="bi bi-pencil-square me-2"></i>编辑任务</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+        </div>
+        <div class="modal-body">
+          <div class="mb-3">
+            <label class="form-label">任务名称 <span class="text-danger">*</span></label>
+            <input type="text" class="form-control" id="editTitle" maxlength="200">
+          </div>
+          <div class="mb-3">
+            <label class="form-label">任务描述</label>
+            <textarea class="form-control" id="editDescription" rows="3" placeholder="任务的详细描述"></textarea>
+          </div>
+          <div class="row g-3 mb-3">
+            <div class="col-md-6">
+              <label class="form-label">当前进展</label>
+              <textarea class="form-control" id="editProgress" rows="3" placeholder="目前完成到哪一步"></textarea>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">未来规划</label>
+              <textarea class="form-control" id="editPlan" rows="3" placeholder="后续计划怎么做"></textarea>
+            </div>
+          </div>
+          <div class="mb-1">
+            <label class="form-label">备注</label>
+            <textarea class="form-control" id="editNote" rows="2" placeholder="其他补充信息"></textarea>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
+          <button type="button" class="btn btn-primary" id="editSaveBtn"><i class="bi bi-check-lg me-1"></i>保存</button>
+        </div>
+      </div>
+    </div>
+  </div>
+{% endblock %}
+
+{% block extra_js %}
+  <script>
+    (function () {
+      var CSRF = '{{ csrf_token }}';
+      var todos = [];
+      var filter = 'all';
+      var listEl = document.getElementById('todoList');
+      var editModal = new bootstrap.Modal(document.getElementById('editModal'));
+      var editId = null;
+
+      function esc(s) {
+        return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      }
+      function multi(s) {
+        return esc(s).replace(/\n/g, '<br>');
+      }
+      function showErr(msg) {
+        var el = document.getElementById('todoErr');
+        if (msg) { el.textContent = msg; el.classList.remove('d-none'); }
+        else { el.classList.add('d-none'); }
+      }
+      function api(method, url, body, cb) {
+        fetch(url, {
+          method: method,
+          headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF },
+          body: body ? JSON.stringify(body) : undefined
+        }).then(function (r) { return r.json(); }).then(cb);
+      }
+      function refresh() {
+        fetch('/api/todo/').then(function (r) { return r.json(); })
+          .then(function (d) { todos = d.todos || []; render(); });
+      }
+
+      function fieldBlock(icon, label, text) {
+        return '<div class="mb-2">' +
+          '<div class="text-secondary small mb-1"><i class="bi ' + icon + ' me-1"></i>' + label + '</div>' +
+          '<div class="small border rounded p-2" style="white-space:pre-wrap;word-break:break-word">' + text + '</div></div>';
+      }
+
+      function render() {
+        var undone = todos.filter(function (t) { return !t.done; }).length;
+        document.getElementById('statText').textContent =
+          '共 ' + todos.length + ' 项 · 未完成 ' + undone + ' 项 · 已完成 ' + (todos.length - undone) + ' 项';
+        var shown = todos.filter(function (t) {
+          return filter === 'all' || (filter === 'done') === t.done;
+        });
+        document.getElementById('emptyTip').classList.toggle('d-none', shown.length > 0);
+        listEl.innerHTML = shown.map(function (t, idx) {
+          var descRow = t.description
+            ? '<div class="text-secondary small mt-1">' + multi(t.description) + '</div>' : '';
+          var extra = [
+            t.progress ? { icon: 'bi-activity', label: '当前进展', text: t.progress } : null,
+            t.plan ? { icon: 'bi-signpost-2', label: '未来规划', text: t.plan } : null,
+            t.note ? { icon: 'bi-journal-text', label: '备注', text: t.note } : null
+          ].filter(Boolean);
+          var detailRow = extra.length
+            ? '<a class="small text-decoration-none" data-bs-toggle="collapse" href="#detail-' + t.id + '">' +
+              '<i class="bi bi-chevron-down me-1"></i>详情（' + extra.map(function (x) { return x.label; }).join(' / ') + '）</a>' +
+              '<div class="collapse mt-2" id="detail-' + t.id + '">' +
+              extra.map(function (x) { return fieldBlock(x.icon, x.label, multi(x.text)); }).join('') + '</div>'
+            : '';
+          return '<div class="card stat-card mb-0"><div class="card-body py-2">' +
+            '<div class="d-flex align-items-center gap-3">' +
+            '<button class="btn btn-sm ' + (t.done ? 'btn-success' : 'btn-outline-secondary') +
+            ' rounded-circle d-flex align-items-center justify-content-center" style="width:32px;height:32px" ' +
+            'data-act="toggle" data-id="' + t.id + '" title="' + (t.done ? '标记为未完成' : '标记为完成') + '">' +
+            '<i class="bi ' + (t.done ? 'bi-check-lg' : '') + '"></i></button>' +
+            '<div class="flex-grow-1">' +
+            '<span class="' + (t.done ? 'text-decoration-line-through text-secondary' : 'fw-semibold') + '">' +
+            esc(t.title) + '</span>' +
+            '<span class="text-secondary small ms-2">创建 ' + t.created_at +
+            (t.done ? ' · 完成于 ' + t.done_at : '') + '</span>' +
+            descRow + detailRow + '</div>' +
+            '<button class="btn btn-sm btn-outline-primary" data-act="edit" data-id="' + t.id + '" title="编辑">' +
+            '<i class="bi bi-pencil"></i></button>' +
+            '<button class="btn btn-sm btn-outline-danger" data-act="del" data-id="' + t.id + '" title="删除">' +
+            '<i class="bi bi-trash"></i></button>' +
+            '</div></div></div>';
+        }).join('');
+        bindActions();
+      }
+
+      function bindActions() {
+        listEl.querySelectorAll('button[data-act]').forEach(function (btn) {
+          var id = btn.dataset.id;
+          if (btn.dataset.act === 'del') {
+            btn.onclick = function () { api('DELETE', '/api/todo/' + id + '/', null, refresh); };
+          } else if (btn.dataset.act === 'toggle') {
+            btn.onclick = function () {
+              var t = todos.find(function (x) { return String(x.id) === id; });
+              api('PUT', '/api/todo/' + id + '/', { done: !t.done }, refresh);
+            };
+          } else {
+            btn.onclick = function () { openEdit(todos.find(function (x) { return String(x.id) === id; })); };
+          }
+        });
+      }
+
+      function openEdit(t) {
+        editId = t.id;
+        document.getElementById('editTitle').value = t.title;
+        document.getElementById('editDescription').value = t.description;
+        document.getElementById('editProgress').value = t.progress;
+        document.getElementById('editPlan').value = t.plan;
+        document.getElementById('editNote').value = t.note;
+        editModal.show();
+      }
+
+      document.getElementById('editSaveBtn').addEventListener('click', function () {
+        var title = document.getElementById('editTitle').value.trim();
+        if (!title) { showErr('任务名称不能为空'); return; }
+        showErr('');
+        api('PUT', '/api/todo/' + editId + '/', {
+          title: title,
+          description: document.getElementById('editDescription').value,
+          progress: document.getElementById('editProgress').value,
+          plan: document.getElementById('editPlan').value,
+          note: document.getElementById('editNote').value
+        }, function () { editModal.hide(); refresh(); });
+      });
+
+      function addTodo() {
+        showErr('');
+        var input = document.getElementById('todoInput');
+        var title = input.value.trim();
+        if (!title) { return; }
+        api('POST', '/api/todo/', { title: title }, function (d) {
+          if (d.error) { showErr(d.error); return; }
+          input.value = '';
+          refresh();
+        });
+      }
+      document.getElementById('todoAddBtn').addEventListener('click', addTodo);
+      document.getElementById('todoInput').addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { addTodo(); }
+      });
+      document.querySelectorAll('[data-filter]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          filter = btn.dataset.filter;
+          document.querySelectorAll('[data-filter]').forEach(function (b) { b.classList.remove('active'); });
+          btn.classList.add('active');
+          render();
+        });
+      });
+      refresh();
+    })();
+  </script>
+{% endblock %}

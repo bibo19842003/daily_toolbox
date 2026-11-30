@@ -32,3 +32,24 @@ class Link(models.Model):
 
     def __str__(self):
         return f"[{self.category}] {self.name}"
+
+
+class Todo(models.Model):
+    """待办任务：任务名称 + 描述/进展/规划/备注等字段"""
+
+    title = models.CharField("任务名称", max_length=200)
+    description = models.TextField("任务描述", blank=True, default="")
+    progress = models.TextField("当前进展", blank=True, default="")
+    plan = models.TextField("未来规划", blank=True, default="")
+    note = models.TextField("备注", blank=True, default="")
+    done = models.BooleanField("已完成", default=False)
+    created_at = models.DateTimeField("创建时间", auto_now_add=True)
+    done_at = models.DateTimeField("完成时间", null=True, blank=True)
+
+    class Meta:
+        ordering = ["done", "-created_at"]
+        verbose_name = "待办任务"
+        verbose_name_plural = "待办任务"
+
+    def __str__(self):
+        return self.title
