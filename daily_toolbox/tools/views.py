@@ -1165,12 +1165,20 @@ def _task_public(task):
         task["_last_dl"] = downloaded
         task["_last_ts"] = now
         task["downloaded"] = downloaded
+    if task["type"] == "http" and not task.get("started_at") and task["status"] == "downloading":
+        task["started_at"] = time.time()
+    elapsed = 0
+    if task.get("started_at"):
+        end_ts = task.get("finished_at") or time.time()
+        elapsed = max(0, end_ts - task["started_at"])
     return {
         "id": task["id"], "type": task["type"], "name": task["name"],
+        "url": task.get("url", ""), "magnet": task.get("magnet", ""),
         "size": task.get("size", 0), "downloaded": task.get("downloaded", 0),
         "speed": task.get("speed", 0), "threads": task.get("threads", 0),
         "peers": task.get("peers", 0), "status": task["status"],
         "error": task.get("error", ""), "resumable": task.get("resumable", True),
+        "elapsed": round(elapsed),
         "save_path": str(DOWNLOAD_DIR / task["name"]) if task["status"] == "completed" else str(DOWNLOAD_DIR),
     }
 
@@ -1309,6 +1317,7 @@ def _http_worker(task):
             return
         _assemble(task, nparts if resumable else 1)
         task["status"] = "completed"
+        task["finished_at"] = time.time()
     except Exception as exc:  # noqa: BLE001
         task["status"] = "error"
         task["error"] = str(exc)
@@ -1353,6 +1362,7 @@ def _bt_worker(task):
             handle = ses.add_torrent({"ti": ti, "save_path": str(DOWNLOAD_DIR)})
         _BT_HANDLES[task["id"]] = handle
         task["status"] = "downloading"
+        task.setdefault("started_at", time.time())
         while not task["stop_evt"].is_set():
             st = handle.status()
             task["size"] = st.total_wanted or task["size"]
@@ -1363,6 +1373,7 @@ def _bt_worker(task):
                 task["name"] = _sanitize_filename(st.name)
             if st.total_wanted and st.total_wanted_done >= st.total_wanted:
                 task["status"] = "completed"
+                task["finished_at"] = time.time()
                 _persist_tasks()
                 return
             task["stop_evt"].wait(1.0)
@@ -1467,6 +1478,7 @@ def _bt_poll_existing(task):
             task["peers"] = st.num_peers
             if st.total_wanted and st.total_wanted_done >= st.total_wanted:
                 task["status"] = "completed"
+                task["finished_at"] = time.time()
                 _persist_tasks()
                 return
             task["stop_evt"].wait(1.0)

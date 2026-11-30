@@ -67,6 +67,12 @@
         return n.toFixed(i ? 2 : 0) + ' ' + units[i];
       }
       function fmtSpeed(n) { return n ? fmtBytes(n) + '/s' : '—'; }
+      function fmtSec(s) {
+        s = Math.max(0, Math.round(s));
+        var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60;
+        function p2(v) { return (v < 10 ? '0' : '') + v; }
+        return h ? h + ':' + p2(m) + ':' + p2(sec) : m + ':' + p2(sec);
+      }
       var STATUS_MAP = {
         connecting: ['连接中', 'text-bg-secondary'],
         downloading: ['下载中', 'text-bg-primary'],
@@ -93,7 +99,10 @@
         list.innerHTML = tasks.map(function (t) {
           var st = STATUS_MAP[t.status] || [t.status, 'text-bg-secondary'];
           var pct = t.size ? Math.min(100, t.downloaded / t.size * 100) : 0;
+          var pctText = pct.toFixed(2);
           var active = t.status === 'downloading';
+          var remaining = (active && t.speed > 0 && t.size > t.downloaded)
+            ? fmtSec((t.size - t.downloaded) / t.speed) : '';
           var btns = '';
           if (t.status === 'downloading' || t.status === 'connecting') {
             btns = '<button class="btn btn-sm btn-outline-warning" data-act="pause" data-id="' + t.id + '"><i class="bi bi-pause"></i> 暂停</button>';
@@ -102,11 +111,21 @@
           }
           btns += ' <button class="btn btn-sm btn-outline-danger" data-act="remove" data-id="' + t.id + '"><i class="bi bi-trash"></i></button>';
           var meta = [];
+          meta.push('<i class="bi bi-percent me-1"></i>' + pctText + '%');
           if (t.type === 'http') { meta.push(t.threads + ' 线程'); }
           if (t.type === 'bt') { meta.push(t.peers + ' 节点'); }
           meta.push(fmtBytes(t.downloaded) + (t.size ? ' / ' + fmtBytes(t.size) : ''));
           meta.push(fmtSpeed(t.speed));
+          meta.push('<i class="bi bi-clock-history me-1"></i>已用 ' + fmtSec(t.elapsed || 0) +
+            (remaining ? ' · 剩余约 ' + remaining : ''));
           if (t.status === 'paused' && !t.resumable) { meta.push('该服务器不支持断点续传'); }
+          var src = t.type === 'http' ? t.url : (t.magnet || '');
+          var errRow = t.error
+            ? '<div class="d-flex align-items-center gap-2 flex-wrap mt-2">' +
+              '<i class="bi bi-x-octagon text-danger"></i>' +
+              '<span class="fw-semibold small">下载失败：<span class="text-body">' + t.name + '</span></span>' +
+              '<span class="text-danger small">' + t.error + '</span></div>'
+            : '';
           return '<div class="card stat-card mb-0"><div class="card-body py-3">' +
             '<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">' +
             '<div class="d-flex align-items-center gap-2 flex-wrap">' +
@@ -119,8 +138,11 @@
             (t.status === 'error' ? ' bg-danger' : '') + '" style="width:' + pct + '%"></div></div>' +
             '<div class="d-flex flex-wrap gap-3 text-secondary small">' +
             meta.map(function (m) { return '<span>' + m + '</span>'; }).join('') +
-            (t.error ? '<span class="text-danger">' + t.error + '</span>' : '') +
-            '</div></div></div>';
+            '</div>' +
+            (src ? '<div class="text-secondary small mt-1 text-truncate" title="' + src.replace(/"/g, '&quot;') + '">' +
+              '<i class="bi bi-link-45deg me-1"></i>' + src + '</div>' : '') +
+            errRow +
+            '</div></div>';
         }).join('');
         bindActions();
       }
@@ -129,7 +151,7 @@
           .then(function (d) { if (d.ok) { render(d.tasks); } });
       }
       refresh();
-      setInterval(refresh, 800);
+      setInterval(refresh, 2000);
 
       function showAddErr(msg) {
         var el = document.getElementById('addErr');
