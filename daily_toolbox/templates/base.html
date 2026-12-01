@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Daily Toolbox{% endblock %} - 日常小工具箱</title>
+  <link rel="icon" href="{% static 'img/logo.ico' %}">
   <link rel="stylesheet" href="{% static 'vendor/bootstrap/css/bootstrap.min.css' %}">
   <link rel="stylesheet" href="{% static 'vendor/bootstrap-icons/bootstrap-icons.min.css' %}">
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
@@ -14,7 +15,7 @@
   <!-- ========== 左侧工具导航 ========== -->
   <aside class="app-sidebar" id="appSidebar">
     <div class="sidebar-brand">
-      <span class="brand-icon"><i class="bi bi-toolbox-fill"></i></span>
+      <span class="brand-icon"><img src="{% static 'img/logo.ico' %}" alt="logo"></span>
       <span class="brand-text">Daily Toolbox</span>
     </div>
 
