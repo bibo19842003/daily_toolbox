@@ -53,3 +53,37 @@ class Todo(models.Model):
 
     def __str__(self):
         return self.title
+
+
+class Knowledge(models.Model):
+    """知识记录词条：分类 + 词条名，同一词条可多次追加学习记录"""
+
+    category = models.CharField("分类", max_length=50)
+    title = models.CharField("词条名称", max_length=200)
+    created_at = models.DateTimeField("创建时间", auto_now_add=True)
+    updated_at = models.DateTimeField("最近更新", auto_now=True)
+
+    class Meta:
+        ordering = ["category", "-updated_at", "-id"]
+        verbose_name = "知识词条"
+        verbose_name_plural = "知识词条"
+
+    def __str__(self):
+        return f"[{self.category}] {self.title}"
+
+
+class KnowledgeRecord(models.Model):
+    """词条下的单次学习记录（追加式）"""
+
+    knowledge = models.ForeignKey(
+        Knowledge, on_delete=models.CASCADE, related_name="records")
+    content = models.TextField("内容")
+    created_at = models.DateTimeField("记录时间", auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        verbose_name = "学习记录"
+        verbose_name_plural = "学习记录"
+
+    def __str__(self):
+        return f"{self.knowledge.title} #{self.pk}"

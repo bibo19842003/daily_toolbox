@@ -28,6 +28,8 @@
       <p class="nav-section">日常办公</p>
       <a class="nav-link {% if request.resolver_match.url_name == 'todo_page' %}active{% endif %}"
          href="{% url 'tools:todo_page' %}"><i class="bi bi-check2-square"></i> 待办任务</a>
+      <a class="nav-link {% if request.resolver_match.url_name == 'knowledge_page' %}active{% endif %}"
+         href="{% url 'tools:knowledge_page' %}"><i class="bi bi-journal-bookmark"></i> 知识记录</a>
 
       <p class="nav-section">网络工具</p>
       <a class="nav-link {% if request.resolver_match.url_name == 'github' %}active{% endif %}"

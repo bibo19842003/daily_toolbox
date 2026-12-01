@@ -1,0 +1,303 @@
+{% extends "base.html" %}
+
+{% block title %}知识记录{% endblock %}
+
+{% block content %}
+  <div class="mb-4">
+    <h1 class="page-title">知识记录</h1>
+    <p class="page-subtitle">按分类记录学习知识，同一词条可随时追加更新</p>
+  </div>
+
+  <div class="row g-4">
+    <!-- 新建词条 -->
+    <div class="col-12">
+      <div class="card stat-card">
+        <div class="card-body">
+          <div class="d-flex flex-wrap gap-2 mb-2">
+            <input type="text" class="form-control" id="catInput" maxlength="50" list="catList"
+                   placeholder="分类（如：Python、前端）" style="width:200px" autocomplete="off">
+            <datalist id="catList"></datalist>
+            <input type="text" class="form-control" id="titleInput" maxlength="200"
+                   placeholder="词条名称，如：装饰器" style="flex:1;min-width:220px">
+          </div>
+          <div class="d-flex flex-wrap gap-2">
+            <textarea class="form-control" id="contentInput" rows="3" placeholder="首次学习记录内容（可留空，稍后追加）"
+                      style="flex:1;min-width:260px"></textarea>
+            <button class="btn btn-primary px-4 align-self-start" id="kAddBtn" type="button">
+              <i class="bi bi-plus-lg me-1"></i>新建词条
+            </button>
+          </div>
+          <div class="d-none alert alert-warning small py-2 mt-3 mb-0" id="kErr"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 筛选与统计 -->
+    <div class="col-12">
+      <div class="d-flex flex-wrap gap-2 align-items-center">
+        <ul class="nav nav-pills flex-wrap" id="catFilter">
+          <li class="nav-item"><button class="nav-link active" data-cat="">全部</button></li>
+        </ul>
+        <div class="input-group input-group-sm ms-auto" style="width:220px">
+          <span class="input-group-text"><i class="bi bi-search"></i></span>
+          <input type="search" class="form-control" id="searchInput" placeholder="搜索词条…">
+        </div>
+      </div>
+    </div>
+
+    <!-- 词条列表 -->
+    <div class="col-12">
+      <div id="kList" class="d-flex flex-column gap-2"></div>
+      <div class="text-secondary text-center py-5 d-none" id="emptyTip">
+        <i class="bi bi-journal-bookmark fs-1 d-block mb-2"></i>暂无知识词条
+      </div>
+    </div>
+  </div>
+
+  <!-- 编辑记录弹窗 -->
+  <div class="modal fade" id="recEditModal" tabindex="-1">
+    <div class="modal-dialog modal-xl modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title"><i class="bi bi-pencil-square me-2"></i>编辑学习记录</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+        </div>
+        <div class="modal-body">
+          <textarea class="form-control" id="recEditContent" rows="20"
+                    placeholder="修改记录内容" style="white-space:pre-wrap"></textarea>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
+          <button type="button" class="btn btn-primary" id="recEditSaveBtn"><i class="bi bi-check-lg me-1"></i>保存</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 编辑词条弹窗 -->
+  <div class="modal fade" id="editModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title"><i class="bi bi-pencil-square me-2"></i>编辑词条</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+        </div>
+        <div class="modal-body">
+          <div class="mb-3">
+            <label class="form-label">分类 <span class="text-danger">*</span></label>
+            <input type="text" class="form-control" id="editCat" maxlength="50" list="catList">
+          </div>
+          <div class="mb-1">
+            <label class="form-label">词条名称 <span class="text-danger">*</span></label>
+            <input type="text" class="form-control" id="editTitle" maxlength="200">
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
+          <button type="button" class="btn btn-primary" id="editSaveBtn"><i class="bi bi-check-lg me-1"></i>保存</button>
+        </div>
+      </div>
+    </div>
+  </div>
+{% endblock %}
+
+{% block extra_js %}
+  <script>
+    (function () {
+      var CSRF = '{{ csrf_token }}';
+      var entries = [];
+      var categories = [];
+      var curCat = '';
+      var keyword = '';
+      var listEl = document.getElementById('kList');
+      var editModal = new bootstrap.Modal(document.getElementById('editModal'));
+      var recEditModal = new bootstrap.Modal(document.getElementById('recEditModal'));
+      var editId = null;
+      var editRecId = null;
+      var editRecKid = null;
+
+      function esc(s) {
+        return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      }
+      function multi(s) { return esc(s).replace(/\n/g, '<br>'); }
+      function showErr(msg) {
+        var el = document.getElementById('kErr');
+        if (msg) { el.textContent = msg; el.classList.remove('d-none'); }
+        else { el.classList.add('d-none'); }
+      }
+      function api(method, url, body, cb) {
+        fetch(url, {
+          method: method,
+          headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF },
+          body: body ? JSON.stringify(body) : undefined
+        }).then(function (r) { return r.json().then(function (d) { cb(d, r.status); }); });
+      }
+      function refresh() {
+        fetch('/api/knowledge/').then(function (r) { return r.json(); })
+          .then(function (d) {
+            entries = d.entries || [];
+            categories = d.categories || [];
+            renderFilters();
+            render();
+          });
+      }
+      function renderFilters() {
+        var dl = document.getElementById('catList');
+        dl.innerHTML = categories.map(function (c) { return '<option value="' + esc(c) + '">'; }).join('');
+        var ul = document.getElementById('catFilter');
+        ul.innerHTML = '<li class="nav-item"><button class="nav-link' + (curCat === '' ? ' active' : '') +
+          '" data-cat="">全部</button></li>' +
+          categories.map(function (c) {
+            return '<li class="nav-item"><button class="nav-link' + (curCat === c ? ' active' : '') +
+              '" data-cat="' + esc(c) + '">' + esc(c) +
+              ' <span class="badge ' + (curCat === c ? 'text-bg-light' : 'text-bg-secondary') + '">' +
+              entries.filter(function (k) { return k.category === c; }).length + '</span></button></li>';
+          }).join('');
+        ul.querySelectorAll('button[data-cat]').forEach(function (btn) {
+          btn.onclick = function () { curCat = btn.dataset.cat; renderFilters(); render(); };
+        });
+      }
+      function render() {
+        var shown = entries.filter(function (k) {
+          return (!curCat || k.category === curCat) &&
+            (!keyword || k.title.toLowerCase().indexOf(keyword) >= 0);
+        });
+        document.getElementById('emptyTip').classList.toggle('d-none', shown.length > 0);
+        listEl.innerHTML = shown.map(function (k) {
+          var last = k.records[0];
+          var preview = last
+            ? '<div class="text-secondary small mt-1">' +
+              (last.content.length > 80 ? esc(last.content.slice(0, 80)) + '…' : esc(last.content)) + '</div>'
+            : '<div class="text-secondary small fst-italic mt-1">暂无学习记录</div>';
+          return '<div class="card stat-card mb-0"><div class="card-body py-2">' +
+            '<div class="d-flex align-items-center gap-3">' +
+            '<span class="badge text-bg-info align-self-start">' + esc(k.category) + '</span>' +
+            '<div class="flex-grow-1">' +
+            '<a class="fw-semibold text-decoration-none" data-bs-toggle="collapse" href="#kdetail-' + k.id + '">' +
+            esc(k.title) + ' <i class="bi bi-chevron-down small"></i></a>' +
+            '<span class="text-secondary small ms-2">' + k.records.length + ' 条记录 · 更新于 ' + k.updated_at + '</span>' +
+            preview +
+            '<div class="collapse mt-2" id="kdetail-' + k.id + '">' +
+            '<div class="border rounded p-2 mb-2">' +
+            (k.records.length ? k.records.map(function (r, i) {
+              return '<div class="' + (i ? 'border-top mt-2 pt-2 ' : '') + 'd-flex gap-2">' +
+                '<span class="text-secondary small text-nowrap flex-shrink-0">' + r.created_at + '</span>' +
+                '<div class="small flex-grow-1" style="white-space:pre-wrap;word-break:break-word">' +
+                multi(r.content) + '</div>' +
+                '<div class="d-flex flex-column gap-1 flex-shrink-0">' +
+                '<button class="btn btn-sm btn-outline-primary" data-act="editrec" data-rid="' + r.id + '" data-kid="' + k.id + '" title="编辑该记录">' +
+                '<i class="bi bi-pencil"></i></button>' +
+                '<button class="btn btn-sm btn-outline-danger" data-act="delrec" data-rid="' + r.id + '" title="删除该记录">' +
+                '<i class="bi bi-x"></i></button></div></div>';
+            }).join('') : '<div class="text-secondary small fst-italic">暂无学习记录</div>') +
+            '</div>' +
+            '<div class="d-flex gap-2 align-items-start">' +
+            '<textarea class="form-control form-control-sm" rows="2" data-append="' + k.id + '" ' +
+            'placeholder="追加新的学习记录…"></textarea>' +
+            '<button class="btn btn-sm btn-primary flex-shrink-0" data-act="append" data-id="' + k.id + '">' +
+            '<i class="bi bi-plus"></i>追加</button></div>' +
+            '<div class="text-secondary small mt-2">创建于 ' + k.created_at + '</div>' +
+            '</div></div>' +
+            '<button class="btn btn-sm btn-outline-primary align-self-start" data-act="edit" data-id="' + k.id + '" title="编辑词条">' +
+            '<i class="bi bi-pencil"></i></button>' +
+            '<button class="btn btn-sm btn-outline-danger align-self-start" data-act="del" data-id="' + k.id + '" title="删除词条">' +
+            '<i class="bi bi-trash"></i></button>' +
+            '</div></div></div>';
+        }).join('');
+        bindActions();
+      }
+      function bindActions() {
+        listEl.querySelectorAll('button[data-act]').forEach(function (btn) {
+          var id = btn.dataset.id;
+          if (btn.dataset.act === 'del') {
+            btn.onclick = function () { api('DELETE', '/api/knowledge/' + id + '/', null, refresh); };
+          } else if (btn.dataset.act === 'edit') {
+            btn.onclick = function () {
+              var k = entries.find(function (x) { return String(x.id) === id; });
+              editId = id;
+              document.getElementById('editCat').value = k.category;
+              document.getElementById('editTitle').value = k.title;
+              editModal.show();
+            };
+          } else if (btn.dataset.act === 'append') {
+            btn.onclick = function () {
+              var ta = listEl.querySelector('textarea[data-append="' + id + '"]');
+              var content = ta.value.trim();
+              if (!content) { return; }
+              api('POST', '/api/knowledge/' + id + '/records/', { content: content }, function (d) {
+                if (d.error) { showErr(d.error); return; }
+                showErr('');
+                refresh();
+                // 保持该词条展开状态
+                setTimeout(function () {
+                  var el = document.getElementById('kdetail-' + id);
+                  if (el) { bootstrap.Collapse.getOrCreateInstance(el, { toggle: false }).show(); }
+                }, 0);
+              });
+            };
+          } else if (btn.dataset.act === 'editrec') {
+            btn.onclick = function () {
+              var k = entries.find(function (x) { return String(x.id) === btn.dataset.kid; });
+              var r = k.records.find(function (x) { return String(x.id) === btn.dataset.rid; });
+              editRecId = r.id;
+              editRecKid = btn.dataset.kid;
+              document.getElementById('recEditContent').value = r.content;
+              recEditModal.show();
+            };
+          } else {
+            btn.onclick = function () { api('DELETE', '/api/knowledge/records/' + btn.dataset.rid + '/', null, refresh); };
+          }
+        });
+      }
+
+      document.getElementById('editSaveBtn').addEventListener('click', function () {
+        var cat = document.getElementById('editCat').value.trim();
+        var title = document.getElementById('editTitle').value.trim();
+        if (!cat || !title) { showErr('分类和词条名称不能为空'); return; }
+        api('PUT', '/api/knowledge/' + editId + '/', { category: cat, title: title }, function () {
+          editModal.hide(); showErr(''); refresh();
+        });
+      });
+
+      document.getElementById('recEditSaveBtn').addEventListener('click', function () {
+        var content = document.getElementById('recEditContent').value.trim();
+        if (!content) { showErr('记录内容不能为空'); return; }
+        api('PUT', '/api/knowledge/records/' + editRecId + '/', { content: content }, function (d) {
+          recEditModal.hide(); showErr('');
+          refresh();
+          setTimeout(function () {
+            var el = document.getElementById('kdetail-' + editRecKid);
+            if (el) { bootstrap.Collapse.getOrCreateInstance(el, { toggle: false }).show(); }
+          }, 0);
+        });
+      });
+
+      document.getElementById('kAddBtn').addEventListener('click', function () {
+        showErr('');
+        var cat = document.getElementById('catInput').value.trim();
+        var title = document.getElementById('titleInput').value.trim();
+        if (!cat || !title) { showErr('分类和词条名称不能为空'); return; }
+        api('POST', '/api/knowledge/', {
+          category: cat,
+          title: title,
+          content: document.getElementById('contentInput').value
+        }, function (d) {
+          if (d.error) { showErr(d.error); return; }
+          document.getElementById('catInput').value = '';
+          document.getElementById('titleInput').value = '';
+          document.getElementById('contentInput').value = '';
+          refresh();
+        });
+      });
+      document.getElementById('titleInput').addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { document.getElementById('kAddBtn').click(); }
+      });
+      document.getElementById('searchInput').addEventListener('input', function () {
+        keyword = this.value.trim().toLowerCase();
+        render();
+      });
+      refresh();
+    })();
+  </script>
+{% endblock %}

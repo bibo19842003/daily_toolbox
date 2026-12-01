@@ -196,7 +196,7 @@ def json_page(request):
 # ---------- 常用链接 CRUD ----------
 import json as _json
 
-from .models import Link, Category, Todo
+from .models import Link, Category, Todo, Knowledge, KnowledgeRecord
 
 
 def links_page(request):
@@ -711,6 +711,119 @@ def todo_detail(request, pk):
             todo.done_at = None
         todo.save()
         return JsonResponse({"todo": _todo_dict(todo)})
+    return JsonResponse({"error": "不支持的方法"}, status=405)
+
+
+# ------------------------------------------------------------
+# 知识记录（词条 + 追加式学习记录）
+# ------------------------------------------------------------
+
+def knowledge_page(request):
+    return render(request, "knowledge.html")
+
+
+def _krecord_dict(r):
+    return {
+        "id": r.id,
+        "content": r.content,
+        "created_at": timezone.localtime(r.created_at).strftime("%Y-%m-%d %H:%M"),
+    }
+
+
+def _knowledge_dict(k):
+    return {
+        "id": k.id,
+        "category": k.category,
+        "title": k.title,
+        "created_at": timezone.localtime(k.created_at).strftime("%Y-%m-%d"),
+        "updated_at": timezone.localtime(k.updated_at).strftime("%Y-%m-%d %H:%M"),
+        "records": [_krecord_dict(r) for r in k.records.all()],
+    }
+
+
+def knowledge_list(request):
+    """GET 全量词条（含记录）/ POST 新建词条"""
+    if request.method == "GET":
+        entries = [_knowledge_dict(k) for k in
+                   Knowledge.objects.prefetch_related("records")]
+        cats = list(Knowledge.objects.values_list("category", flat=True)
+                    .order_by("category").distinct())
+        return JsonResponse({"entries": entries, "categories": cats})
+    try:
+        body = json.loads(request.body or b"{}")
+    except ValueError:
+        return JsonResponse({"error": "请求体不是合法 JSON"}, status=400)
+    category = str(body.get("category", "")).strip()
+    title = str(body.get("title", "")).strip()
+    if not category or not title:
+        return JsonResponse({"error": "分类和词条名称不能为空"}, status=400)
+    k = Knowledge.objects.create(category=category, title=title)
+    content = str(body.get("content", "")).strip()
+    if content:
+        KnowledgeRecord.objects.create(knowledge=k, content=content)
+    return JsonResponse({"entry": _knowledge_dict(k)}, status=201)
+
+
+def knowledge_detail(request, pk):
+    """PUT 更新词条分类/名称 / DELETE 删除词条（级联删除记录）"""
+    k = Knowledge.objects.filter(pk=pk).first()
+    if not k:
+        return JsonResponse({"error": "词条不存在"}, status=404)
+    if request.method == "DELETE":
+        k.delete()
+        return JsonResponse({"ok": True})
+    if request.method == "PUT":
+        try:
+            body = json.loads(request.body or b"{}")
+        except ValueError:
+            return JsonResponse({"error": "请求体不是合法 JSON"}, status=400)
+        if "category" in body:
+            k.category = str(body["category"]).strip()
+        if "title" in body:
+            k.title = str(body["title"]).strip()
+        if not k.category or not k.title:
+            return JsonResponse({"error": "分类和词条名称不能为空"}, status=400)
+        k.save()
+        return JsonResponse({"entry": _knowledge_dict(k)})
+    return JsonResponse({"error": "不支持的方法"}, status=405)
+
+
+def knowledge_record_add(request, pk):
+    """POST 追加一条学习记录"""
+    k = Knowledge.objects.filter(pk=pk).first()
+    if not k:
+        return JsonResponse({"error": "词条不存在"}, status=404)
+    try:
+        body = json.loads(request.body or b"{}")
+    except ValueError:
+        return JsonResponse({"error": "请求体不是合法 JSON"}, status=400)
+    content = str(body.get("content", "")).strip()
+    if not content:
+        return JsonResponse({"error": "记录内容不能为空"}, status=400)
+    KnowledgeRecord.objects.create(knowledge=k, content=content)
+    k.save()  # 触发 updated_at
+    return JsonResponse({"entry": _knowledge_dict(k)}, status=201)
+
+
+def knowledge_record_detail(request, pk):
+    """PUT 编辑记录内容 / DELETE 删除单条学习记录"""
+    r = KnowledgeRecord.objects.filter(pk=pk).first()
+    if not r:
+        return JsonResponse({"error": "记录不存在"}, status=404)
+    if request.method == "DELETE":
+        r.delete()
+        return JsonResponse({"ok": True})
+    if request.method == "PUT":
+        try:
+            body = json.loads(request.body or b"{}")
+        except ValueError:
+            return JsonResponse({"error": "请求体不是合法 JSON"}, status=400)
+        content = str(body.get("content", "")).strip()
+        if not content:
+            return JsonResponse({"error": "记录内容不能为空"}, status=400)
+        r.content = content
+        r.save()
+        return JsonResponse({"record": _krecord_dict(r)})
     return JsonResponse({"error": "不支持的方法"}, status=405)
 
 
